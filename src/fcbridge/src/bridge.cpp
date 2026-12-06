@@ -1,61 +1,56 @@
-#include <cmath>
 #include <chrono>
+#include <cmath>
 
-#include "rclcpp/rclcpp.hpp"
-#include "nav_msgs/msg/odometry.hpp"
 #include "geometry_msgs/msg/transform_stamped.hpp"
+#include "nav_msgs/msg/odometry.hpp"
+#include "rclcpp/rclcpp.hpp"
 #include "tf2_ros/transform_broadcaster.h"
 
-#include "drone6_bridge/message_helpers.h"
 #include "drone6_bridge/fc_uart.h"
+#include "drone6_bridge/message_helpers.h"
 
 #include "tf2/LinearMath/Quaternion.h"
 
 using namespace std::chrono_literals;
 
-class BridgeNode : public rclcpp::Node
-{
+class BridgeNode : public rclcpp::Node {
 public:
-  BridgeNode() : Node("fcbridge")
-  {
+  BridgeNode() : Node("fcbridge") {
     msg_parser_ = RPiFrameParser();
-    pub_ = create_publisher<nav_msgs::msg::Odometry>("/odom", 10);
+    fc_odom_pub = create_publisher<nav_msgs::msg::Odometry>("/odom", 10);
     tf_broadcaster_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
-    timer_ = create_wall_timer(1ms, [this]()
-    {
+    timer_ = create_wall_timer(2ms, [this]() {
       // read from the UART port
-      uint8_t new_byte;
-      bool got_frame = false;
-      while (uart_.works && this->uart_.read_byte(new_byte))
-      {
-        if (this->msg_parser_.parse_byte(new_byte))
-        {
-          got_frame = true;
-          break;
-        };
+      uint8_t buf[512];
+      int n_read;
+      while (uart_.works && (n_read = uart_.read_bytes(buf, sizeof(buf))) > 0) {
+        for (int i = 0; i < n_read; ++i) {
+          if (!msg_parser_.parse_byte(buf[i])) {
+            continue; // parse until we got a valid frame
+          }
+
+          // publish the eskf state
+          if (msg_parser_.type == RPiMessageType::ESKF_STATE) {
+            ESKFStatePayload pl;
+            if (msg_parser_.unpack_payload(pl)) {
+              NominalState n = unpack(pl);
+              publish(n);
+            }
+          }
+          // TODO: other message types from the FC
+        }
       }
-      if (got_frame && msg_parser_.type == RPiMessageType::ESKF_STATE)
-      {
-        ESKFStatePayload pl;
-        if (this->msg_parser_.unpack_payload(pl))
-        {
-          NominalState n = unpack(pl);
-          publish(n);
-        };
-      }
-      // TODO: other message types from the FC
     });
   }
 
 private:
-  rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pub_;
+  rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr fc_odom_pub;
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
   rclcpp::TimerBase::SharedPtr timer_;
   RPiFrameParser msg_parser_;
   FC_UART uart_{};
 
-  void publish(const NominalState &n)
-  {
+  void publish(const NominalState &n) {
     nav_msgs::msg::Odometry msg;
     msg.header.stamp = now();
     msg.header.frame_id = "odom";
@@ -70,17 +65,9 @@ private:
     msg.twist.twist.linear.y = n.v.x;
     msg.twist.twist.linear.z = -n.v.z;
 
-    tf2::Quaternion q_ned_body(
-        n.q.x,
-        n.q.y,
-        n.q.z,
-        n.q.w);
+    tf2::Quaternion q_ned_body(n.q.x, n.q.y, n.q.z, n.q.w);
 
-    tf2::Quaternion q_enu_ned(
-        0.70710678118,
-        0.70710678118,
-        0.0,
-        0.0);
+    tf2::Quaternion q_enu_ned(0.70710678118, 0.70710678118, 0.0, 0.0);
 
     tf2::Quaternion q_enu_body = q_enu_ned * q_ned_body;
     q_enu_body.normalize();
@@ -104,12 +91,11 @@ private:
 
     tf_broadcaster_->sendTransform(tf_msg);
 
-    pub_->publish(msg);
+    fc_odom_pub->publish(msg);
   }
 };
 
-int main(int argc, char **argv)
-{
+int main(int argc, char **argv) {
   rclcpp::init(argc, argv);
   rclcpp::spin(std::make_shared<BridgeNode>());
   rclcpp::shutdown();

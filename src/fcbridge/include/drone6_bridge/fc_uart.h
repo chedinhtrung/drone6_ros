@@ -88,4 +88,16 @@ public:
         }
         return true;
     };
+
+    // Reads up to len bytes without blocking and returns num bytes read
+    int read_bytes(uint8_t *buf, size_t len)
+    {
+        int num_bytes = read(serial_port, buf, len);
+        if (num_bytes < 0)
+        {
+            printf("Error reading: %s", strerror(errno));
+            return 0;
+        }
+        return num_bytes;
+    };
 };
