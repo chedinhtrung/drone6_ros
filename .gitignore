@@ -4,3 +4,4 @@ build/
 calib_imgs/
 .cache/
 .vscode/
+venv/

@@ -123,6 +123,8 @@ private:
     imu_msg.linear_acceleration.x = imud.accel.y;
     imu_msg.linear_acceleration.y = imud.accel.x;
     imu_msg.linear_acceleration.z = -imud.accel.z;
+    
+    imu_pub->publish(imu_msg);
   }
 };
 
