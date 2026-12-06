@@ -34,7 +34,7 @@ public:
           break;
         };
       }
-      if (got_frame && msg_parser_.type == RPiMessageType::STATE)
+      if (got_frame && msg_parser_.type == RPiMessageType::ESKF_STATE)
       {
         ESKFStatePayload pl;
         if (this->msg_parser_.unpack_payload(pl))
