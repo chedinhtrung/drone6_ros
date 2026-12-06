@@ -33,6 +33,7 @@ add_executable(bridge src/bridge.cpp)
 
 target_include_directories(bridge PRIVATE  ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
+# this for the message_helper header to communicate with the FC
 target_compile_definitions(bridge PRIVATE
   BUILT_ON_PI
 )
@@ -40,6 +41,7 @@ target_compile_definitions(bridge PRIVATE
 ament_target_dependencies(bridge
   rclcpp
   nav_msgs
+  sensor_msgs
   geometry_msgs
   tf2_ros
 )

@@ -3,3 +3,4 @@ install/
 build/
 calib_imgs/
 .cache/
+.vscode/

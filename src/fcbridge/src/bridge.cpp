@@ -1,8 +1,10 @@
 #include <chrono>
 #include <cmath>
+#include <rclcpp/publisher.hpp>
 
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "nav_msgs/msg/odometry.hpp"
+#include "sensor_msgs/msg/imu.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "tf2_ros/transform_broadcaster.h"
 
@@ -18,8 +20,9 @@ public:
   BridgeNode() : Node("fcbridge") {
     msg_parser_ = RPiFrameParser();
     fc_odom_pub = create_publisher<nav_msgs::msg::Odometry>("/odom", 10);
+    imu_pub = create_publisher<sensor_msgs::msg::Imu>("/imu", 10);
     tf_broadcaster_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
-    timer_ = create_wall_timer(2ms, [this]() {
+    timer_ = create_wall_timer(1ms, [this]() {
       // read from the UART port
       uint8_t buf[512];
       int n_read;
@@ -30,14 +33,28 @@ public:
           }
 
           // publish the eskf state
-          if (msg_parser_.type == RPiMessageType::ESKF_STATE) {
-            ESKFStatePayload pl;
-            if (msg_parser_.unpack_payload(pl)) {
-              NominalState n = unpack(pl);
-              publish(n);
+          switch (msg_parser_.type) {
+
+            case RPiMessageType::ESKF_STATE: {
+              ESKFStatePayload pl;
+              if (msg_parser_.unpack_payload(pl)) {
+                NominalState n = unpack(pl);
+                publish(n);
+              }
+              break;
             }
+
+            case RPiMessageType::RAW_IMU: {
+              IMUPayload imu_payload;
+              if (msg_parser_.unpack_payload(imu_payload)) {
+                ImuData imu_data = unpack(imu_payload);
+                publish(imu_data);
+              }
+              break;
+            }
+            default:
+              break;
           }
-          // TODO: other message types from the FC
         }
       }
     });
@@ -45,6 +62,7 @@ public:
 
 private:
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr fc_odom_pub;
+  rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr imu_pub;
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
   rclcpp::TimerBase::SharedPtr timer_;
   RPiFrameParser msg_parser_;
@@ -92,6 +110,19 @@ private:
     tf_broadcaster_->sendTransform(tf_msg);
 
     fc_odom_pub->publish(msg);
+  }
+
+  void publish(const ImuData &imud){
+    sensor_msgs::msg::Imu imu_msg;
+
+    /// attention: NED to ENU
+    imu_msg.angular_velocity.x = imud.gyro.y;
+    imu_msg.angular_velocity.y = imud.gyro.x;
+    imu_msg.angular_velocity.z = -imud.gyro.z;
+
+    imu_msg.linear_acceleration.x = imud.accel.y;
+    imu_msg.linear_acceleration.y = imud.accel.x;
+    imu_msg.linear_acceleration.z = -imud.accel.z;
   }
 };
 
