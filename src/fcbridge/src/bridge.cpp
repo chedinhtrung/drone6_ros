@@ -28,7 +28,7 @@ public:
       int n_read;
       while (uart_.works && (n_read = uart_.read_bytes(buf, sizeof(buf))) > 0) {
         for (int i = 0; i < n_read; ++i) {
-          if (!msg_parser_.parse_byte(buf[i])) {
+          if (!msg_parser_.write(buf[i])) {
             continue; // parse until we got a valid frame
           }
 
@@ -37,7 +37,7 @@ public:
 
             case RPiMessageType::ESKF_STATE: {
               ESKFStatePayload pl;
-              if (msg_parser_.unpack_payload(pl)) {
+              if (msg_parser_.read(pl)) {
                 NominalState n = unpack(pl);
                 publish(n);
               }
@@ -46,7 +46,7 @@ public:
 
             case RPiMessageType::RAW_IMU: {
               IMUPayload imu_payload;
-              if (msg_parser_.unpack_payload(imu_payload)) {
+              if (msg_parser_.read(imu_payload)) {
                 ImuData imu_data = unpack(imu_payload);
                 publish(imu_data);
               }
