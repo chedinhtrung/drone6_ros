@@ -1,7 +1,19 @@
 source ./install/setup.bash
 
-VIDEO_SINK="udp://192.168.0.103:50001"
+SINK="192.168.0.104"
+PORT="50001"
 
 ros2 run fcbridge bridge & 
-rpicam-vid -t 0   --low-latency   --inline   --width 1280 --height 720 --framerate 25   --codec h264 --profile baseline   --intra 25   --nopreview   -o "$VIDEO_SINK?pkt_size=1316"
 
+sudo v4l2-ctl -d /dev/video0 \
+  --set-fmt-video=width=1280,height=960,pixelformat=MJPG \
+  --set-parm=60 \
+  --stream-mmap=2 \
+  --stream-to=- \
+| gst-launch-1.0 -v \
+  fdsrc do-timestamp=true \
+  ! 'image/jpeg,framerate=60/1' \
+  ! jpegparse \
+  ! queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream \
+  ! rtpjpegpay pt=26 mtu=1200 \
+  ! udpsink host="$SINK" port="$PORT" sync=false async=false
