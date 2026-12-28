@@ -21,18 +21,19 @@ int main(int argc, char **argv)
 
     std::string pipeline =
         "udpsrc port=50001 "
-        "! h264parse "
-        "! avdec_h264 "
+        "caps=\"application/x-rtp,media=video,clock-rate=90000,encoding-name=JPEG,payload=26\" "
+        "! rtpjpegdepay "
+        "! jpegdec "
         "! videoflip method=rotate-180 "
         "! videoconvert "
         "! appsink sync=false drop=true max-buffers=1";
 
-    RCLCPP_INFO(logger, "Opening UDP H264 stream...");
+    RCLCPP_INFO(logger, "Opening UDP RTP/JPEG stream...");
 
     cv::VideoCapture cap(pipeline, cv::CAP_GSTREAMER);
 
     if (!cap.isOpened()) {
-        RCLCPP_ERROR(logger, "Could not open UDP H264 stream");
+        RCLCPP_ERROR(logger, "Could not open UDP RTP/JPEG stream");
         rclcpp::shutdown();
         return 1;
     }
