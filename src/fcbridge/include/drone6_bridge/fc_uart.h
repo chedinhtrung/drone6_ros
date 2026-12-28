@@ -68,6 +68,9 @@ public:
     }
   }
 
+  /// file descriptor of the port, for poll()
+  int fd() const { return serial_port; }
+
   bool read_byte(uint8_t &out) {
     int num_bytes = read(serial_port, &out, 1);
     if (num_bytes < 0) {

@@ -1,6 +1,8 @@
-#include <chrono>
+#include <atomic>
 #include <cmath>
+#include <poll.h>
 #include <rclcpp/publisher.hpp>
+#include <thread>
 
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "nav_msgs/msg/odometry.hpp"
@@ -13,20 +15,48 @@
 
 #include "tf2/LinearMath/Quaternion.h"
 
-using namespace std::chrono_literals;
-
 class BridgeNode : public rclcpp::Node {
+private: 
+  /// FC clock minus host clock in microseconds, modulo 2^32
+  uint32_t time_offset = 0;
+  bool time_synced = false;
 public:
   BridgeNode() : Node("fcbridge") {
     msg_parser_ = RPiFrameParser();
     fc_odom_pub = create_publisher<nav_msgs::msg::Odometry>("/odom", 10);
     imu_pub = create_publisher<sensor_msgs::msg::Imu>("/imu", 10);
     tf_broadcaster_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
-    timer_ = create_wall_timer(1ms, [this]() {
+    if (uart_.works) {
+      rx_thread_ = std::thread([this]() { rx_loop(); });
+    }
+  }
+
+  ~BridgeNode() {
+    running_ = false;
+    if (rx_thread_.joinable()) {
+      rx_thread_.join();
+    }
+  }
+
+private:
+  /// runs in its own thread: sleeps until the UART has data, then parses it
+  void rx_loop() {
+    pollfd pfd{uart_.fd(), POLLIN, 0};
+    while (running_) {
+      // the timeout is only there to check running_ regularly
+      if (poll(&pfd, 1, 100) <= 0) {
+        continue;
+      }
+      if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+        RCLCPP_ERROR(get_logger(), "UART port failed, stopped reading");
+        return;
+      }
+
       // read from the UART port
       uint8_t buf[512];
       int n_read;
-      while (uart_.works && (n_read = uart_.read_bytes(buf, sizeof(buf))) > 0) {
+      while (running_ && (n_read = uart_.read_bytes(buf, sizeof(buf))) > 0) {
+        const uint32_t t_arrival = static_cast<uint32_t>(host_time_us());
         for (int i = 0; i < n_read; ++i) {
           if (!msg_parser_.write(buf[i])) {
             continue; // parse until we got a valid frame
@@ -52,21 +82,55 @@ public:
               }
               break;
             }
+
+            case RPiMessageType::TIMESYNC: {
+              TimeSyncPacket sync;
+              if (msg_parser_.read(sync)) {
+                update_time_offset(sync, t_arrival);
+              }
+              break;
+            }
             default:
               break;
           }
         }
       }
-    });
+    }
   }
 
-private:
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr fc_odom_pub;
   rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr imu_pub;
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
-  rclcpp::TimerBase::SharedPtr timer_;
   RPiFrameParser msg_parser_;
   FC_UART uart_{};
+  std::atomic<bool> running_{true};
+  std::thread rx_thread_;
+
+  int64_t host_time_us() { return now().nanoseconds() / 1000; }
+
+  /// PTP-style offset from the 4 timestamps of a sync exchange.
+  /// host_t_send must be the low 32 bits of host_time_us().
+  /// Unsigned arithmetic keeps this correct when either clock wraps.
+  void update_time_offset(const TimeSyncPacket &sync, uint32_t host_t_recv) {
+    const uint32_t d_request = sync.client_t_recv - sync.host_t_send; // offset + delay
+    const uint32_t d_reply = sync.client_t_send - host_t_recv; // offset - delay
+    // average the two, assuming the delay is the same both ways
+    time_offset = d_request + static_cast<int32_t>(d_reply - d_request) / 2;
+    time_synced = true;
+  }
+
+  /// convert an FC timestamp to host time
+  rclcpp::Time fc_to_host_time(uint32_t fc_us) {
+    if (!time_synced) {
+      return now();
+    }
+    // only the low 32 bits are known, take the full time closest to now
+    const int64_t now_us = host_time_us();
+    const uint32_t host_us = fc_us - time_offset;
+    const int32_t age_us =
+        static_cast<int32_t>(static_cast<uint32_t>(now_us) - host_us);
+    return rclcpp::Time((now_us - age_us) * 1000);
+  }
 
   void publish(const NominalState &n) {
     nav_msgs::msg::Odometry msg;
@@ -115,6 +179,7 @@ private:
   void publish(const ImuData &imud){
     sensor_msgs::msg::Imu imu_msg;
 
+    imu_msg.header.stamp = fc_to_host_time(imud.timestamp);
     /// attention: NED to ENU
     imu_msg.angular_velocity.x = imud.gyro.y;
     imu_msg.angular_velocity.y = imud.gyro.x;
@@ -126,6 +191,7 @@ private:
     
     imu_pub->publish(imu_msg);
   }
+
 };
 
 int main(int argc, char **argv) {
