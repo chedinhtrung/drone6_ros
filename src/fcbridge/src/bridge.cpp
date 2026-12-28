@@ -111,7 +111,12 @@ private:
   std::thread rx_thread_;
   rclcpp::TimerBase::SharedPtr sync_timer_;
 
-  int64_t host_time_us() { return now().nanoseconds() / 1000; }
+  /// CLOCK_MONOTONIC, the same clock as the V4L2 camera frame timestamps.
+  int64_t host_time_us() {
+    return std::chrono::duration_cast<std::chrono::microseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+  }
 
   /// ask the FC for its time, the reply is handled in rx_loop()
   void send_timesync_request() {
@@ -139,7 +144,7 @@ private:
   /// convert an FC timestamp to host time
   rclcpp::Time fc_to_host_time(uint32_t fc_us) {
     if (!time_synced) {
-      return now();
+      return rclcpp::Time(host_time_us() * 1000);
     }
     // only the low 32 bits are known, take the full time closest to now
     const int64_t now_us = host_time_us();
@@ -202,9 +207,10 @@ private:
     imu_msg.angular_velocity.y = imud.gyro.x;
     imu_msg.angular_velocity.z = -imud.gyro.z;
 
-    imu_msg.linear_acceleration.x = imud.accel.y;
-    imu_msg.linear_acceleration.y = imud.accel.x;
-    imu_msg.linear_acceleration.z = -imud.accel.z;
+    constexpr double MPS2_PER_G = 9.81;
+    imu_msg.linear_acceleration.x = imud.accel.y * MPS2_PER_G;
+    imu_msg.linear_acceleration.y = imud.accel.x * MPS2_PER_G;
+    imu_msg.linear_acceleration.z = -imud.accel.z * MPS2_PER_G;
     
     imu_pub->publish(imu_msg);
   }
