@@ -92,4 +92,14 @@ public:
     }
     return num_bytes;
   };
+
+  // Writes len bytes, returns false if not all of them were accepted
+  bool write_bytes(const uint8_t *buf, size_t len) {
+    ssize_t num_bytes = write(serial_port, buf, len);
+    if (num_bytes < 0) {
+      printf("Error writing: %s\n", strerror(errno));
+      return false;
+    }
+    return static_cast<size_t>(num_bytes) == len;
+  };
 };

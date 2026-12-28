@@ -1,4 +1,5 @@
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <poll.h>
 #include <rclcpp/publisher.hpp>
@@ -15,6 +16,8 @@
 
 #include "tf2/LinearMath/Quaternion.h"
 
+using namespace std::chrono_literals;
+
 class BridgeNode : public rclcpp::Node {
 private: 
   /// FC clock minus host clock in microseconds, modulo 2^32
@@ -28,6 +31,7 @@ public:
     tf_broadcaster_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
     if (uart_.works) {
       rx_thread_ = std::thread([this]() { rx_loop(); });
+      sync_timer_ = create_wall_timer(1s, [this]() { send_timesync_request(); });
     }
   }
 
@@ -105,8 +109,21 @@ private:
   FC_UART uart_{};
   std::atomic<bool> running_{true};
   std::thread rx_thread_;
+  rclcpp::TimerBase::SharedPtr sync_timer_;
 
   int64_t host_time_us() { return now().nanoseconds() / 1000; }
+
+  /// ask the FC for its time, the reply is handled in rx_loop()
+  void send_timesync_request() {
+    uint8_t frame[sizeof(TimeSyncPacket) + 4];
+    TimeSyncPacket sync{};
+    sync.host_t_send = static_cast<uint32_t>(host_time_us());
+    const size_t len = build_msg_frame(sync, RPiMessageType::TIMESYNC, frame,
+                                       sizeof(frame));
+    if (!uart_.write_bytes(frame, len)) {
+      RCLCPP_WARN(get_logger(), "Failed to send the time sync request");
+    }
+  }
 
   /// PTP-style offset from the 4 timestamps of a sync exchange.
   /// host_t_send must be the low 32 bits of host_time_us().
