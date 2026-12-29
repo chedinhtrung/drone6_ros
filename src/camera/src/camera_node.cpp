@@ -7,6 +7,7 @@
 #include <opencv2/videoio.hpp>
 
 #include "rclcpp/rclcpp.hpp"
+#include "sensor_msgs/msg/compressed_image.hpp"
 #include "sensor_msgs/msg/image.hpp"
 
 // Publishes the USB camera as mono8 images for the VIO.
@@ -27,6 +28,10 @@ int main(int argc, char **argv) {
   const bool rotate_180 = node->declare_parameter<bool>("rotate_180", true);
 
   auto pub = node->create_publisher<sensor_msgs::msg::Image>("/cam0/image_raw", 10);
+  // the camera's own JPEGs for recording, NOT rotated. Only sent if someone listens:
+  // ros2 bag record /imu /cam0/jpeg
+  auto jpeg_pub =
+      node->create_publisher<sensor_msgs::msg::CompressedImage>("/cam0/jpeg", 10);
 
   cv::VideoCapture cap(device, cv::CAP_V4L2);
   if (!cap.isOpened()) {
@@ -92,6 +97,14 @@ int main(int argc, char **argv) {
       gray.copyTo(out);
     }
     pub->publish(msg);
+
+    if (jpeg_pub->get_subscription_count() > 0) {
+      sensor_msgs::msg::CompressedImage jpeg_msg;
+      jpeg_msg.header = msg.header;
+      jpeg_msg.format = "jpeg";
+      jpeg_msg.data.assign(jpeg.datastart, jpeg.dataend);
+      jpeg_pub->publish(jpeg_msg);
+    }
   }
 
   rclcpp::shutdown();
