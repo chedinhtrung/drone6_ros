@@ -5,15 +5,17 @@ trap 'pkill -P $$; pkill -f "fcbridge/bridge|camera/camera_node"' EXIT
 SINK="192.168.0.104"
 PORT="50001"
 
-ros2 run fcbridge bridge & 
+# cores 6-7 are the fast ones, keep them free for OpenVINS
+taskset -c 0-5 ros2 run fcbridge bridge & 
 
-ros2 run camera camera_node &
+taskset -c 0-5 ros2 run camera camera_node &
 
 sleep 3
 
-ros2 run ov_msckf run_subscribe_msckf --ros-args -r __ns:=/ov_msckf \
+taskset -c 6,7 ros2 run ov_msckf run_subscribe_msckf --ros-args -r __ns:=/ov_msckf \
   -p config_path:=$PWD/config/openvins/estimator_config.yaml \
   -p try_zupt:=true \
+  -p num_opencv_threads:=2 \
   -p verbosity:=DEBUG 2>&1 | tee ~/vio.log
 
 # old video stream to the workstation, cannot run together with camera_node
