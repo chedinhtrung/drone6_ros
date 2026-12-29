@@ -111,6 +111,7 @@ private:
   std::thread rx_thread_;
   rclcpp::TimerBase::SharedPtr sync_timer_;
   uint32_t dropped_imu_ = 0; // IMU samples with an impossible timestamp
+  int64_t last_imu_ns_ = 0;  // timestamp of the last published IMU sample
 
   /// CLOCK_MONOTONIC, the same clock as the V4L2 camera frame timestamps.
   int64_t host_time_us() {
@@ -137,6 +138,15 @@ private:
   void update_time_offset(const TimeSyncPacket &sync, uint32_t host_t_recv) {
     const uint32_t d_request = sync.client_t_recv - sync.host_t_send; // offset + delay
     const uint32_t d_reply = sync.client_t_send - host_t_recv; // offset - delay
+
+    // A slow exchange was held up on one side, so its offset is wrong. Keep the old one.
+    const int32_t round_trip = static_cast<int32_t>(d_request - d_reply);
+    if (round_trip > 3000) {
+      RCLCPP_WARN(get_logger(), "Ignored a slow time sync, round trip %.1f ms",
+                  round_trip * 1e-3);
+      return;
+    }
+
     // average the two, assuming the delay is the same both ways
     time_offset = d_request + static_cast<int32_t>(d_reply - d_request) / 2;
     time_synced = true;
@@ -211,6 +221,15 @@ private:
                   age_us * 1e-6, dropped_imu_);
       return;
     }
+
+    // A new time offset can move the timestamps back a few ms. The VIO cannot
+    // handle time going backwards, so skip samples until it has caught up.
+    if (stamp.nanoseconds() <= last_imu_ns_) {
+      RCLCPP_WARN(get_logger(), "IMU time went back %.1f ms, skipped a sample",
+                  (last_imu_ns_ - stamp.nanoseconds()) * 1e-6);
+      return;
+    }
+    last_imu_ns_ = stamp.nanoseconds();
 
     sensor_msgs::msg::Imu imu_msg;
 
