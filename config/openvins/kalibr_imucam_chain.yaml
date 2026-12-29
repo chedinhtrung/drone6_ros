@@ -1,0 +1,21 @@
+%YAML:1.0
+
+cam0:
+  # Camera pose in the IMU frame: rotation R_CtoI, last column = position [m].
+  # /imu axes:    x right, y forward, z up
+  # camera axes:  x right, y down,    z out of the lens
+  # The camera looks straight forward with an upright image.
+  # Measured in the FC body frame (x forward, y right, z down): 58, 10, 7 mm
+  T_imu_cam:
+    - [1.0, 0.0, 0.0, 0.010]
+    - [0.0, 0.0, 1.0, 0.058]
+    - [0.0, -1.0, 0.0, -0.007]
+    - [0.0, 0.0, 0.0, 1.0]
+  camera_model: pinhole
+  # fitted without k3, OpenVINS only uses k1 k2 p1 p2. RMS 0.155 px
+  distortion_coeffs: [-0.016253, 0.007259, -0.000003, 0.000019]
+  distortion_model: radtan
+  intrinsics: [789.998, 790.250, 676.090, 462.013] #fu, fv, cu, cv
+  resolution: [1280, 960]
+  timeshift_cam_imu: 0.0 # starting value, estimated online
+  rostopic: /cam0/image_raw
