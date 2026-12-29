@@ -13,7 +13,7 @@ sleep 3
 
 ros2 run ov_msckf run_subscribe_msckf --ros-args -r __ns:=/ov_msckf \
   -p config_path:=$PWD/config/openvins/estimator_config.yaml \
-  -p verbosity:=DEBUG 2>&1 | tee ~/vio.log.
+  -p verbosity:=DEBUG 2>&1 | tee ~/vio.log
 
 # old video stream to the workstation, cannot run together with camera_node
 # sudo v4l2-ctl -d /dev/video0 \
