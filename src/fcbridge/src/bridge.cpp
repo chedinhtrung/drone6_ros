@@ -73,7 +73,7 @@ private:
               ESKFStatePayload pl;
               if (msg_parser_.read(pl)) {
                 NominalState n = unpack(pl);
-                publish(n);
+                publish(n, fc_to_host_time(pl.timestamp_us));
               }
               break;
             }
@@ -165,9 +165,9 @@ private:
     return rclcpp::Time((now_us - age_us) * 1000);
   }
 
-  void publish(const NominalState &n) {
+  void publish(const NominalState &n, const rclcpp::Time &stamp) {
     nav_msgs::msg::Odometry msg;
-    msg.header.stamp = now();
+    msg.header.stamp = stamp;
     msg.header.frame_id = "odom";
     msg.child_frame_id = "base_link";
 
