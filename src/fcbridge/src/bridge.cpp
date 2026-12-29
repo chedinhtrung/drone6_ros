@@ -110,6 +110,7 @@ private:
   std::atomic<bool> running_{true};
   std::thread rx_thread_;
   rclcpp::TimerBase::SharedPtr sync_timer_;
+  uint32_t dropped_imu_ = 0; // IMU samples with an impossible timestamp
 
   /// CLOCK_MONOTONIC, the same clock as the V4L2 camera frame timestamps.
   int64_t host_time_us() {
@@ -199,9 +200,21 @@ private:
   }
 
   void publish(const ImuData &imud){
+    const rclcpp::Time stamp = fc_to_host_time(imud.timestamp);
+
+    // A corrupted message can pass the checksum. One sample with a wrong
+    // timestamp is enough to crash the VIO
+    const int64_t age_us = host_time_us() - stamp.nanoseconds() / 1000;
+    if (age_us < -20000 || age_us > 1000000) {
+      ++dropped_imu_;
+      RCLCPP_WARN(get_logger(), "Dropped an IMU sample, %.3f s old (%u dropped so far)",
+                  age_us * 1e-6, dropped_imu_);
+      return;
+    }
+
     sensor_msgs::msg::Imu imu_msg;
 
-    imu_msg.header.stamp = fc_to_host_time(imud.timestamp);
+    imu_msg.header.stamp = stamp;
     /// attention: NED to ENU
     imu_msg.angular_velocity.x = imud.gyro.y;
     imu_msg.angular_velocity.y = imud.gyro.x;
