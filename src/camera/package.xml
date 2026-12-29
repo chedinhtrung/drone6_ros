@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>camera</name>
+  <version>0.0.0</version>
+  <description>Publishes the USB camera with kernel timestamps for the VIO</description>
+  <maintainer email="pi@todo.todo">pi</maintainer>
+  <license>TODO: License declaration</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>rclcpp</depend>
+  <depend>sensor_msgs</depend>
+  <depend>libopencv-dev</depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
