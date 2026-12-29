@@ -1,5 +1,8 @@
 source ./install/setup.bash
 
+# send in a background thread, so slow wifi cannot block the nodes (Fast DDS only)
+export RMW_FASTRTPS_PUBLICATION_MODE=ASYNCHRONOUS
+
 trap 'pkill -P $$; pkill -f "fcbridge/bridge|camera/camera_node"' EXIT
 
 SINK="192.168.0.104"
@@ -16,6 +19,8 @@ taskset -c 6,7 ros2 run ov_msckf run_subscribe_msckf --ros-args -r __ns:=/ov_msc
   -p config_path:=$PWD/config/openvins/estimator_config.yaml \
   -p try_zupt:=true \
   -p num_opencv_threads:=2 \
+  -p publish_global_to_imu_tf:=false \
+  -p publish_calibration_tf:=false \
   -p verbosity:=DEBUG 2>&1 | tee ~/vio.log
 
 # old video stream to the workstation, cannot run together with camera_node
